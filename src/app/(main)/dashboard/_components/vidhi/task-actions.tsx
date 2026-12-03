@@ -26,8 +26,11 @@ export function TaskActionButtons({
   size = "sm",
   labels,
   className,
+  quiet = false,
 }: Readonly<{
   task: Task;
+  /** Quiet: one filled button for the main step, plain text for the rest. */
+  quiet?: boolean;
   size?: "sm" | "default";
   labels?: Partial<Record<TaskAction, string>>;
   className?: string;
@@ -65,13 +68,15 @@ export function TaskActionButtons({
         <Button
           key={a}
           size={size}
-          variant={PRIMARY.includes(a) ? "default" : "outline"}
+          variant={PRIMARY.includes(a) ? "default" : quiet && a !== "confirm" ? "ghost" : "outline"}
           className={
             a === "confirm"
               ? OK_STYLE
               : PRIMARY.includes(a)
                 ? undefined
-                : "border-[#0066cc] bg-white text-[#0066cc] hover:bg-[#f5f5f7]"
+                : quiet
+                  ? "text-[#0066cc] hover:bg-[#f0f6ff] hover:text-[#0066cc]"
+                  : "border-[#0066cc] bg-white text-[#0066cc] hover:bg-[#f5f5f7]"
           }
           onClick={() => run(a)}
         >

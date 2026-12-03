@@ -7,7 +7,7 @@ import { firstName, getPerson } from "@/lib/vidhi/people";
 import { GROUP_ORDER, groupTasks, isDoneThisWeek, isOpen, managerCanStepIn } from "@/lib/vidhi/tasks";
 import { useVidhiStore } from "@/stores/vidhi/vidhi-store";
 
-import { AskRow, Band, CountsStrip, PageFooter, PageHero } from "../../_components/vidhi/bands";
+import { AskRow, Band, PageFooter } from "../../_components/vidhi/bands";
 import { PageHeader } from "../../_components/vidhi/page-header";
 import { TaskActionButtons } from "../../_components/vidhi/task-actions";
 
@@ -49,44 +49,83 @@ export function MyTasks() {
   const openCount = mine.filter(isOpen).length;
   const dueToday = groups.Today.length;
 
-  const Legend = ({ c, l }: { c: string; l: string }) => (
-    <span className="inline-flex items-center gap-1.5">
-      <i className={`size-2 rounded-full ${c}`} />
-      {l}
-    </span>
-  );
+  // The greeting and one plain line on what to look at first.
+  const hour = now.getHours();
+  const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const awaiting = mine.filter((t) => t.status === "sent").length;
+  const first = groups.Overdue[0]
+    ? `Start with the overdue “${groups.Overdue[0].title}”.`
+    : groups.Today[0]
+      ? `Start with “${groups.Today[0].title}”, due today.`
+      : "";
+  const more: string[] = [];
+  if (toConfirm[0]) {
+    more.push(
+      `${firstName(toConfirm[0].to)} finished “${toConfirm[0].title}” and it is ready for your review${
+        toConfirm.length > 1 ? ` (and ${toConfirm.length - 1} more)` : ""
+      }`,
+    );
+  }
+  if (awaiting > 0) more.push(`${awaiting === 1 ? "one ask still needs" : `${awaiting} asks still need`} your reply`);
+  const tail = more.join(", and ");
+  const seeFirst = [first, tail ? `${tail.charAt(0).toUpperCase()}${tail.slice(1)}.` : ""].filter(Boolean).join(" ");
 
   return (
     <>
       <PageHeader title="My tasks" subtitle="" />
-      <PageHero
-        title={
-          openCount === 0
-            ? "You're all clear."
-            : `${openCount} open ${openCount === 1 ? "task" : "tasks"}${dueToday ? `, ${dueToday} due today` : ""}.`
-        }
-        intro={`${fmtLongDay(now)}. Highest priority first, then deadline. Select an action to reply, finish or pass it on.`}
-      />
-      <CountsStrip
-        items={[
-          { label: "Overdue · Vidhi nudges daily", value: groups.Overdue.length, cls: "text-[#c9342a]" },
-          { label: "Due today · highest priority first", value: dueToday, cls: "text-[#b25000]" },
-          {
-            label: "Awaiting your reply · tap “Got it”",
-            value: mine.filter((t) => t.status === "sent").length,
-            cls: "text-[#0066cc]",
-          },
-          { label: "Need your confirmation · others say they're done", value: toConfirm.length },
-        ]}
-      />
-      <div className="bg-[#f5f5f7] px-6 pb-5">
-        <div className="mx-auto flex max-w-[1200px] flex-wrap gap-[18px] text-[#333333] text-xs">
-          <Legend c="bg-[#c9342a]" l="Overdue" />
-          <Legend c="bg-[#e08600]" l="Due today" />
-          <Legend c="bg-[#0066cc]" l="Coming up" />
-          <Legend c="bg-[#1a7f37]" l="Done" />
+      <Band bg="white" className="pt-11 pb-8">
+        <div className="flex flex-wrap items-center justify-between gap-x-12 gap-y-6">
+          <div className="flex min-w-0 flex-[1_1_380px] flex-col gap-2.5">
+            <h1 className="font-semibold text-[40px] leading-[1.1] tracking-[-0.03em]">
+              {`${hello}, ${firstName(me)}.`}
+            </h1>
+            <p className="max-w-[560px] text-[#333333] text-[17px] leading-[1.47]">
+              {`${fmtLongDay(now)}. ${seeFirst || "You're all clear. Nothing is waiting on you right now."}`}
+            </p>
+          </div>
+          <div className="grid w-full flex-[0_1_460px] grid-cols-2 gap-px overflow-hidden rounded-[18px] border bg-[#e8e8ed] sm:w-[460px]">
+            {[
+              {
+                label: "Overdue",
+                note: "Vidhi nudges daily",
+                value: groups.Overdue.length,
+                cls: "text-[#c9342a]",
+                dot: "bg-[#c9342a]",
+              },
+              {
+                label: "Due today",
+                note: "Highest priority first",
+                value: dueToday,
+                cls: "text-[#b25000]",
+                dot: "bg-[#e08600]",
+              },
+              {
+                label: "Awaiting your reply",
+                note: "Tap “Got it”",
+                value: awaiting,
+                cls: "text-[#0066cc]",
+                dot: "bg-[#0066cc]",
+              },
+              {
+                label: "To confirm",
+                note: "Others say they're done",
+                value: toConfirm.length,
+                cls: "text-[#1d1d1f]",
+                dot: "bg-[#7c3aed]",
+              },
+            ].map((c) => (
+              <div key={c.label} className="flex flex-col gap-0.5 bg-white px-5 py-4">
+                <span className="flex items-center gap-1.5 font-medium text-[#333333] text-[13px]">
+                  <i aria-hidden className={`size-2 rounded-full ${c.dot}`} />
+                  {c.label}
+                </span>
+                <span className={`font-semibold text-[34px] leading-[1.1] tracking-[-0.02em] ${c.cls}`}>{c.value}</span>
+                <span className="text-[#6e6e73] text-xs">{c.note}</span>
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
+      </Band>
 
       <Band bg="white" className="pt-10 pb-14">
         <div className="flex flex-wrap items-start gap-5">

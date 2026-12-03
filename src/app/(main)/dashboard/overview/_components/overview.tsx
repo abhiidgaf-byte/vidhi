@@ -6,9 +6,10 @@ import Link from "next/link";
 
 import { Search } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { PERF, REOPEN } from "@/data/vidhi-analytics";
 import { PEOPLE } from "@/data/vidhi-demo";
-import { activityFeed, stuckChains } from "@/lib/vidhi/admin";
+import { activityFeed, stuckChains, stuckStep } from "@/lib/vidhi/admin";
 import { dayDiff, dur, fmtLongDay, when } from "@/lib/vidhi/format";
 import { firstName, getFounder, getPerson, initials, isAdmin } from "@/lib/vidhi/people";
 import { byPriorityThenDue, flagFor, isDoneThisWeek, isLate, isOpen, STATUS_LABEL, tone } from "@/lib/vidhi/tasks";
@@ -96,6 +97,33 @@ export function Overview() {
 
   const waitColour = (h: number) => (h >= 24 ? "text-[#c9342a]" : h >= 12 ? "text-[#b25000]" : "text-[#6e6e73]");
 
+  // What the team is stuck on: blocked asks first, then handoffs where the open step is late or unanswered.
+  const teamWaits: { t: Task; label: string; title: string; body: string; late: boolean }[] = [];
+  for (const t of teamTasks.filter((x) => x.status === "blocked")) {
+    teamWaits.push({
+      t,
+      label: "Blocked",
+      title: t.title,
+      body: `${firstName(t.to)} is waiting${t.reason ? `: ${t.reason}` : "."}`,
+      late: false,
+    });
+  }
+  for (const c of stuck) {
+    const step = stuckStep(c, tasks, now);
+    if (!step || step.to === founderId || teamWaits.some((w) => w.t.id === step.id)) continue;
+    teamWaits.push({
+      t: step,
+      label: `Waiting ${dur(now.getTime() - step.created.getTime())}`,
+      title: c.name,
+      body:
+        step.status === "sent"
+          ? `${firstName(step.to)} hasn't picked up ${step.title.toLowerCase()}.`
+          : `${firstName(step.to)} is late on ${step.title.toLowerCase()}.`,
+      late: isLate(step, now),
+    });
+  }
+  teamWaits.splice(3);
+
   // Timelines for the handoffs at risk. Bars share one scale so they compare fairly.
   const timelines = stuck.map((c) => ({ c, ...chainSteps(c, tasks, now) }));
   const scale = Math.max(1, ...timelines.flatMap((x) => x.rows.map((r) => r.wait + r.work)));
@@ -111,60 +139,99 @@ export function Overview() {
     <AdminGuard>
       <PageHeader title="Overview" subtitle="" />
 
-      {/* 1. Hero: what is waiting on the founder */}
-      <Band bg="white" className="pt-12 pb-11">
-        <div className="flex flex-col gap-8">
-          <div className="mx-auto flex max-w-[760px] flex-col items-center gap-3 text-center">
-            <span className="text-[#6e6e73] text-[13px]">
-              {fmtLongDay(now)} · {late.length} overdue, {reviewCount} waiting for confirmation, {stuck.length}{" "}
-              {stuck.length === 1 ? "handoff" : "handoffs"} stuck
-            </span>
-            <h1 className="font-semibold text-[40px] leading-[1.1] tracking-[-0.03em]">
-              {mine.length === 0
-                ? "Nothing is waiting on you."
-                : `${["", "One thing is", "Two things are", "Three things are"][mine.length]} waiting on you.`}
-            </h1>
-            {mine.length > 0 && (
-              <p className="max-w-[620px] text-[#333333] text-[17px] leading-[1.47]">
-                Your team has waited up to {dur(longest)}. Open each one below to approve or confirm it.
-              </p>
-            )}
-          </div>
-          {mine.length > 0 && (
-            <div className="grid gap-4 md:grid-cols-3">
-              {mine.map(({ t, since, review }) => {
+      {/* 1. Hero: your decisions, and what the team is waiting on */}
+      <Band bg="white" className="pt-10 pb-11">
+        <div className="flex flex-col gap-6">
+          <span className="text-[#6e6e73] text-[13px]">
+            {firstName(founderId)} · {fmtLongDay(now)} · {late.length} overdue, {reviewCount} waiting for confirmation,{" "}
+            {stuck.length} {stuck.length === 1 ? "handoff" : "handoffs"} stuck
+          </span>
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <section className="overflow-hidden rounded-[18px] border bg-white">
+              <header className="flex items-center gap-2.5 border-b px-5 py-4">
+                <h2 className="font-semibold text-[20px] tracking-[-0.01em]">Your decisions</h2>
+                <span className="rounded-full bg-[#e8f1fc] px-2 py-0.5 font-semibold text-[#0066cc] text-xs">
+                  {mine.length}
+                </span>
+                {mine.length > 0 && <span className="ml-auto text-[#6e6e73] text-xs">Longest wait {dur(longest)}</span>}
+              </header>
+              {mine.length === 0 && <p className="px-5 py-8 text-center text-[#6e6e73]">Nothing is waiting on you.</p>}
+              {mine.map(({ t, since, review }, i) => {
                 const hrs = (now.getTime() - since.getTime()) / 3600e3;
+                const tn = tone(t, now);
                 return (
-                  <article key={t.id} className="flex flex-col gap-3.5 rounded-[18px] border bg-white p-5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={`rounded-full px-2 py-0.5 font-semibold text-[11px] ${PRIO_CHIP[t.prio]}`}>
-                        {t.prio}
-                      </span>
-                      <span className={`whitespace-nowrap font-semibold text-[13px] ${waitColour(hrs)}`}>
-                        Waiting {dur(now.getTime() - since.getTime())}
-                      </span>
-                    </div>
-                    <div className="flex flex-1 flex-col gap-1.5">
+                  <div
+                    key={t.id}
+                    className={`flex flex-wrap items-center gap-x-4 gap-y-3 border-b px-5 py-4 last:border-0 ${
+                      i === 0 ? "bg-[#f1f7ff]" : ""
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`rounded-full px-2 py-0.5 font-semibold text-[11px] ${CHIP[tn]}`}>
+                          {tn === "late" ? "Overdue" : `Due ${when(t.due, now).toLowerCase()}`}
+                        </span>
+                        <span className={`font-semibold text-xs ${waitColour(hrs)}`}>
+                          Waiting {dur(now.getTime() - since.getTime())}
+                        </span>
+                        {i === 0 && <span className="font-semibold text-[#0066cc] text-xs">Start here</span>}
+                      </div>
                       <button
                         type="button"
                         onClick={() => openTask(t.id)}
-                        className="text-left font-semibold text-[17px] leading-[1.3] hover:underline"
+                        className="self-start text-left font-semibold text-[17px] leading-[1.3] hover:underline"
                       >
-                        {review ? "Confirm " : ""}
                         {t.title}
                       </button>
                       <span className="text-[#6e6e73] text-[13px] leading-[1.45]">
-                        {review ? `Marked done by ${getPerson(t.to).name}` : `From ${getPerson(t.from).name}`}
-                        {t.chain ? ` · ${t.chain}` : ""} · due {when(t.due, now).toLowerCase()}
-                        {t.proof ? ` · needs: ${t.proof.toLowerCase()}` : ""}
+                        {review ? `${getPerson(t.to).name} marked it done` : `From ${getPerson(t.from).name}`}
+                        {t.chain ? ` · ${t.chain}` : ""}
+                        {review && t.proofVal ? ` · ${t.proofVal}` : ""}
+                        {!review && t.proof ? ` · needs: ${t.proof.toLowerCase()}` : ""}
                       </span>
                     </div>
-                    <TaskActionButtons task={t} size="default" labels={{ done: "Approve" }} />
-                  </article>
+                    <Button
+                      variant={i === 0 ? "default" : "outline"}
+                      size="lg"
+                      onClick={() => openTask(t.id)}
+                      className="flex-none"
+                    >
+                      {review ? "Review proof" : "Review request"}
+                    </Button>
+                  </div>
                 );
               })}
-            </div>
-          )}
+            </section>
+
+            <section className="overflow-hidden rounded-[18px] border bg-white">
+              <header className="border-b px-5 py-4">
+                <h2 className="font-semibold text-[20px] tracking-[-0.01em]">Waiting on the team</h2>
+              </header>
+              {teamWaits.length === 0 && (
+                <p className="px-5 py-8 text-center text-[#6e6e73]">Nothing is stuck with the team.</p>
+              )}
+              {teamWaits.map((w) => (
+                <button
+                  key={w.t.id}
+                  type="button"
+                  onClick={() => openTask(w.t.id)}
+                  className="flex w-full flex-col items-start gap-1 border-b px-5 py-4 text-left hover:bg-[#f5f5f7]"
+                >
+                  <span className={`font-semibold text-xs ${w.late ? "text-[#c9342a]" : "text-[#b25000]"}`}>
+                    {w.label}
+                  </span>
+                  <span className="font-semibold text-[15px] leading-[1.3]">{w.title}</span>
+                  <span className="text-[#6e6e73] text-[13px] leading-[1.45]">{w.body}</span>
+                </button>
+              ))}
+              <Link
+                href="/dashboard/handoffs"
+                className="block px-5 py-3.5 font-semibold text-[#0066cc] text-[13px] hover:underline"
+              >
+                View all handoffs →
+              </Link>
+            </section>
+          </div>
         </div>
       </Band>
 

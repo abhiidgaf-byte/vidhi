@@ -5,8 +5,8 @@ import type { ReactNode } from "react";
 import { cn } from "cn";
 
 import { dayDiff, when } from "@/lib/vidhi/format";
-import { flagFor, STATUS_LABEL, tone } from "@/lib/vidhi/tasks";
 import { getPerson, initials } from "@/lib/vidhi/people";
+import { flagFor, STATUS_LABEL, tone } from "@/lib/vidhi/tasks";
 import type { PersonId, Task } from "@/lib/vidhi/types";
 import { useVidhiStore } from "@/stores/vidhi/vidhi-store";
 
@@ -99,10 +99,13 @@ export function ListCard({
   );
 }
 
-const PRIO = {
-  High: "bg-[#fdecea] text-[#b3261e]",
-  Medium: "bg-[#fff1e0] text-[#8f4300]",
-  Low: "bg-[#f0f0f0] text-[#333333]",
+/** Urgency edge on the left: the eye finds late work first, calm rows stay quiet. */
+const EDGE = {
+  late: "bg-[#c9342a]",
+  today: "bg-[#e08600]",
+  soon: "bg-[#0066cc]",
+  later: "bg-transparent",
+  done: "bg-[#1a7f37]",
 };
 const DUE_TEXT = {
   late: "text-[#c9342a]",
@@ -111,8 +114,18 @@ const DUE_TEXT = {
   later: "text-[#333333]",
   done: "text-[#1a7f37]",
 };
+const STATUS_DOT: Record<Task["status"], string> = {
+  sent: "bg-[#0066cc]",
+  accepted: "bg-[#8e8e93]",
+  blocked: "bg-[#e08600]",
+  review: "bg-[#7c3aed]",
+  done: "bg-[#1a7f37]",
+};
 
-/** One task row in the design's style. `who` picks whether to show the person asked or the asker. */
+/**
+ * One task row. Left: what it is and who it involves. Right: when, where it stands, what to do next.
+ * `who` picks whether to show the person asked or the asker.
+ */
 export function AskRow({ task, who }: Readonly<{ task: Task; who: "to" | "from" }>) {
   const now = useVidhiStore((s) => s.now);
   const me = useVidhiStore((s) => s.me);
@@ -122,45 +135,58 @@ export function AskRow({ task, who }: Readonly<{ task: Task; who: "to" | "from" 
   const flag = flagFor(task, now);
   const pid: PersonId = who === "to" ? task.to : task.from;
   const p = getPerson(pid);
+  const late = tn === "late" && days > 0;
+  const person = who === "from" && task.from === me ? "You" : p.name;
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-[#f0f0f0] border-t px-5 py-3.5">
-      <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
-        <div>
-          <span className={cn("inline-block rounded-full px-2 py-0.5 font-semibold text-[11px]", PRIO[task.prio])}>
-            {task.prio}
-          </span>
-        </div>
+    <div className="relative grid items-center gap-x-6 gap-y-3 border-[#f0f0f0] border-t py-4 pr-5 pl-6 transition-colors hover:bg-[#fafafc] lg:grid-cols-[minmax(0,1fr)_200px_auto]">
+      <i aria-hidden className={cn("absolute inset-y-3 left-0 w-[3px] rounded-r-full", EDGE[tn])} />
+      <div className="flex min-w-0 flex-col gap-1">
         <button
           type="button"
           onClick={() => openTask(task.id)}
-          className="self-start text-left font-semibold text-[15px] leading-[1.35] hover:underline"
+          className="self-start text-left font-semibold text-[16px] leading-[1.3] tracking-[-0.01em] hover:underline"
         >
           {task.title}
         </button>
-        <span className="flex items-center gap-2 text-[#6e6e73] text-xs">
-          <span className="grid size-6 place-items-center rounded-full bg-[#f0f0f0] font-semibold text-[#1d1d1f] text-[10px]">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[#6e6e73] text-[13px]">
+          <span className="grid size-5 place-items-center rounded-full bg-[#f0f0f0] font-semibold text-[#1d1d1f] text-[9px]">
             {initials(pid)}
           </span>
-          {who === "from" && task.from === me ? "You" : `${who === "from" ? "From " : ""}${p.name} · ${p.role}`}
-          {task.chain ? ` · ${task.chain}` : ""}
+          <span>
+            {who === "from" && task.from !== me ? "From " : ""}
+            {person}
+            {who === "to" ? ` · ${p.role}` : ""}
+          </span>
+          {task.chain && <span>· {task.chain}</span>}
+          {task.prio === "High" ? (
+            <span className="font-semibold text-[#b3261e]">· High priority</span>
+          ) : (
+            <span>· {task.prio}</span>
+          )}
         </span>
         {task.status === "blocked" && task.reason && (
-          <span className="self-start rounded-lg bg-[#f5f5f7] px-2.5 py-1 text-[#333333] text-xs leading-[1.4]">
-            Blocked: {task.reason}
+          <span className="mt-1 self-start border-[#e08600] border-l-2 bg-[#fff8ec] py-1 pr-2.5 pl-2.5 text-[#6b3a00] text-xs leading-[1.4]">
+            {task.reason}
           </span>
         )}
       </div>
-      <div className="flex min-w-0 flex-[0_1_190px] flex-col gap-[3px]">
-        <span className={cn("font-semibold text-sm", DUE_TEXT[tn])}>
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className={cn("font-semibold text-[15px] leading-tight", DUE_TEXT[tn])}>
           {task.status === "done" && task.doneAt ? `Done ${when(task.doneAt, now)}` : when(task.due, now)}
         </span>
-        <span className="font-semibold text-[#333333] text-xs">{STATUS_LABEL[task.status]}</span>
-        <span className="text-[#6e6e73] text-xs">
-          {tn === "late" && days > 0 ? `${days} day${days > 1 ? "s" : ""} late${flag ? ` · ${flag}` : ""}` : flag}
+        <span className="flex items-center gap-1.5 text-[#333333] text-xs">
+          <i aria-hidden className={cn("size-1.5 rounded-full", STATUS_DOT[task.status])} />
+          {STATUS_LABEL[task.status]}
+          {late && (
+            <span className="font-semibold text-[#c9342a]">
+              · {days} day{days > 1 ? "s" : ""} late
+            </span>
+          )}
         </span>
+        {flag && <span className="text-[#6e6e73] text-xs">{flag}</span>}
       </div>
-      <div className="flex min-w-[190px] flex-none justify-end">
-        <TaskActionButtons task={task} />
+      <div className="flex min-w-[96px] justify-start lg:justify-end">
+        <TaskActionButtons task={task} quiet />
       </div>
     </div>
   );

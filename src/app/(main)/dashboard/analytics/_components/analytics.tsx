@@ -3,12 +3,11 @@
 import { useState } from "react";
 
 import { cn } from "cn";
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
 
 import { Button } from "@/components/ui/button";
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   ASK_DATA,
   BY_PERSON_DONE_RIGHT,
@@ -18,11 +17,8 @@ import {
   FOUNDER_WAIT_BY_TYPE,
   HANDOFF_GRID,
   HANDOFF_PEOPLE,
-  PERF,
-  REOPEN,
   TARGETS,
   TIME_LOST,
-  TREND,
   WAIT_BY_PROCESS,
   WAIT_SPLIT,
   weekLabel,
@@ -33,10 +29,11 @@ import { firstName } from "@/lib/vidhi/people";
 import { isOpen, tone } from "@/lib/vidhi/tasks";
 import { useVidhiStore } from "@/stores/vidhi/vidhi-store";
 
-import { AdminGuard, Drives, HBar, Legend, Lever, PersonLink, rateColour } from "../../_components/vidhi/admin-bits";
+import { AdminGuard, Drives, HBar, Legend, Lever, rateColour } from "../../_components/vidhi/admin-bits";
 import { DuePill } from "../../_components/vidhi/badges";
 import { EmptyNote, Panel } from "../../_components/vidhi/kpi-card";
 import { PageBody, PageHeader } from "../../_components/vidhi/page-header";
+import { TeamScorecard } from "../../_components/vidhi/team-tracker";
 
 interface Hero {
   key: string;
@@ -111,7 +108,13 @@ function Spark({ series, target }: Readonly<{ series: number[]; target: number }
           dataKey="v"
           stroke="var(--color-v)"
           strokeWidth={2}
-          dot={false}
+          dot={({ cx, cy, index }) =>
+            index === series.length - 1 ? (
+              <circle key="end" cx={cx} cy={cy} r={4} fill="var(--color-v)" stroke="#fff" strokeWidth={2} />
+            ) : (
+              <g key={`dot-${index}`} />
+            )
+          }
           isAnimationActive={false}
         />
       </LineChart>
@@ -330,12 +333,6 @@ function FounderDrill({ now }: Readonly<{ now: Date }>) {
   );
 }
 
-const grade = (v: number, good: number, ok: number, lowerIsBetter = false) => {
-  const g = lowerIsBetter ? v <= good : v >= good;
-  const o = lowerIsBetter ? v <= ok : v >= ok;
-  return g ? "bg-green-50 text-green-700" : o ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-600";
-};
-
 function MoreAnalytics({ now }: Readonly<{ now: Date }>) {
   const tasks = useVidhiStore((s) => s.tasks);
   const [q, setQ] = useState(0);
@@ -357,212 +354,214 @@ function MoreAnalytics({ now }: Readonly<{ now: Date }>) {
             ? "bg-blue-600 text-white"
             : "bg-blue-900 text-white";
 
+  const avg = Math.round(DONE_PER_WEEK.reduce((x, y) => x + y, 0) / DONE_PER_WEEK.length);
+  const last = bars.length - 1;
+  const scale: [string, string][] = [
+    ["bg-blue-50", "under 4h"],
+    ["bg-blue-200", "4–6h"],
+    ["bg-blue-400", "7–10h"],
+    ["bg-blue-600", "11–14h"],
+    ["bg-blue-900", "15h+"],
+  ];
+
   return (
-    <div className="mt-4 flex flex-col gap-4">
-      <div className="rounded-[18px] border bg-card p-4 text-[13px] shadow-xs">
-        <b>Why these three numbers.</b> Work moves from asked, to picked up, to done, to confirmed. Promises kept is the
-        outcome. Waiting time is the delay that causes it to slip. The founder's queue is the bottleneck that everything
-        else runs through. Task counts and busyness were left out on purpose, because they reward doing more, not
+    <div className="flex flex-col gap-8">
+      <p className="max-w-3xl text-[#6e6e73] text-[13px] leading-[1.5]">
+        <b className="text-foreground">Why these three numbers.</b> Work moves from asked, to picked up, to done, to
+        confirmed. Promises kept is the outcome, waiting time is the delay that makes it slip, and the founder's queue
+        is the bottleneck everything runs through. Task counts were left out on purpose: they reward doing more, not
         delivering better.
-      </div>
+      </p>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Tasks completed per week">
-          <div className="p-4">
-            <ChartContainer config={BAR_CONFIG} className="aspect-auto h-52 w-full">
-              <BarChart data={bars} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-                <CartesianGrid vertical={false} stroke="var(--color-slate-100)" />
-                <XAxis dataKey="week" tickLine={false} axisLine={false} interval={2} fontSize={11} />
-                <YAxis tickLine={false} axisLine={false} width={28} fontSize={11} />
-                <ChartTooltip content={<ChartTooltipContent />} />
-                <Bar dataKey="v" fill="var(--color-v)" radius={4} isAnimationActive={false} />
-              </BarChart>
-            </ChartContainer>
-          </div>
-        </Panel>
-        <Panel title="Handoff delays" note="Avg hours before pickup">
-          <div className="overflow-x-auto p-4">
-            <div className="grid min-w-80 grid-cols-6 gap-1 text-center text-xs">
-              <div />
-              {HANDOFF_PEOPLE.map((n) => (
-                <div key={n} className="font-semibold text-muted-foreground">
-                  to {firstName(n)}
-                </div>
-              ))}
-              {HANDOFF_GRID.map((row, i) => (
-                <div key={HANDOFF_PEOPLE[i]} className="contents">
-                  <div className="self-center text-right font-semibold text-muted-foreground">
-                    {firstName(HANDOFF_PEOPLE[i])}
-                  </div>
-                  {row.map((v, j) =>
-                    v === null ? (
-                      <div
-                        key={HANDOFF_PEOPLE[j]}
-                        className="grid h-9 place-items-center rounded-md bg-muted text-slate-300"
-                      >
-                        {i === j ? "" : "–"}
-                      </div>
-                    ) : (
-                      <div
-                        key={HANDOFF_PEOPLE[j]}
-                        title={`${firstName(HANDOFF_PEOPLE[i])} → ${firstName(HANDOFF_PEOPLE[j])}: waits ${v}h on average`}
-                        className={cn("grid h-9 place-items-center rounded-md font-semibold", cellClass(v))}
-                      >
-                        {v}h
-                      </div>
-                    ),
-                  )}
-                </div>
-              ))}
-            </div>
-            <p className="mt-3 text-muted-foreground text-xs">
-              Read across: who passed it on. Read down: who picked it up.
-            </p>
-          </div>
-        </Panel>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <Panel title="Team scorecard" note="Last 30 days">
-          <Table>
-            <TableHeader>
-              <TableRow className="bg-muted/40 hover:bg-muted/40">
-                <TableHead className="px-4">Person</TableHead>
-                <TableHead className="text-right">Done</TableHead>
-                <TableHead className="text-right">On time</TableHead>
-                <TableHead className="text-right">Pickup</TableHead>
-                <TableHead className="text-right">Reopened</TableHead>
-                <TableHead className="text-right">Open now</TableHead>
-                <TableHead className="px-4">Trend</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {team.map((p) => {
-                const t = TREND[p.id];
-                const up = t.at(-1)! >= t[0];
-                const lo = Math.min(...t) - 2;
-                const hi = Math.max(...t) + 2;
-                const pts = t.map((v, i) => `${i * 16 + 2},${22 - ((v - lo) / (hi - lo)) * 20}`).join(" ");
-                return (
-                  <TableRow key={p.id}>
-                    <TableCell className="px-4">
-                      <PersonLink id={p.id} />
-                    </TableCell>
-                    <TableCell className="text-right">{PERF[p.id].done}</TableCell>
-                    <TableCell className="text-right">
-                      <span
-                        className={cn(
-                          "rounded-md px-1.5 py-0.5 font-semibold text-xs",
-                          grade(PERF[p.id].onTime, 85, 75),
-                        )}
-                      >
-                        {PERF[p.id].onTime}%
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <span
-                        className={cn(
-                          "rounded-md px-1.5 py-0.5 font-semibold text-xs",
-                          grade(PERF[p.id].pickupHours, 4, 8, true),
-                        )}
-                      >
-                        {PERF[p.id].pickup}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <span
-                        className={cn(
-                          "rounded-md px-1.5 py-0.5 font-semibold text-xs",
-                          grade(REOPEN[p.id], 5, 9, true),
-                        )}
-                      >
-                        {REOPEN[p.id]}%
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {tasks.filter((x) => x.to === p.id && isOpen(x)).length}
-                    </TableCell>
-                    <TableCell className="px-4">
-                      <svg width="84" height="24" role="img" aria-label={up ? "Improving" : "Declining"}>
-                        <title>{`On time, last 6 weeks: ${t.join("%, ")}%`}</title>
-                        <polyline fill="none" stroke={up ? "#15803d" : "#dc2626"} strokeWidth="2" points={pts} />
-                      </svg>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </Panel>
-        <Panel title="Workload right now" note="Live">
-          <div className="p-4">
-            {load.map(({ p, v }) => {
-              const total = v[0] + v[1] + v[2];
-              return (
-                <div
-                  key={p.id}
-                  className="grid grid-cols-[70px_minmax(0,1fr)_28px] items-center gap-3 py-1.5 text-[13px]"
-                >
-                  <span className="font-medium">{firstName(p.id)}</span>
-                  <div
-                    className="flex h-4 overflow-hidden rounded-full bg-muted"
-                    style={{ width: `${(total / loadMax) * 100}%` }}
-                  >
-                    {[
-                      [v[0], "bg-blue-800", "high"],
-                      [v[1], "bg-blue-400", "medium"],
-                      [v[2], "bg-blue-200", "low"],
-                    ]
-                      .filter((x) => x[0])
-                      .map((x) => (
-                        <i
-                          key={String(x[2])}
-                          className={cn("block", String(x[1]))}
-                          style={{ flex: Number(x[0]) }}
-                          title={`${firstName(p.id)}: ${x[0]} ${x[2]} priority`}
-                        />
-                      ))}
-                  </div>
-                  <span className="text-right font-semibold">{total}</span>
-                </div>
-              );
-            })}
-            <div className="mt-2">
-              <Legend
-                items={[
-                  ["bg-blue-800", "High"],
-                  ["bg-blue-400", "Medium"],
-                  ["bg-blue-200", "Low"],
-                ]}
-              />
-            </div>
-          </div>
-        </Panel>
-      </div>
-
-      <Panel title="Ask your data" note="Demo answers · real answers come from Vidhi's records in step 3">
-        <div className="flex flex-col gap-3 p-4">
-          <Input value={ASK_DATA[q][0]} readOnly aria-label="Question" />
-          <div className="flex flex-wrap gap-1.5">
-            {ASK_DATA.map(([question], i) =>
-              i === q ? null : (
-                <Button key={question} size="sm" variant="outline" onClick={() => setQ(i)}>
-                  {question}
-                </Button>
-              ),
-            )}
-          </div>
-          <div className="rounded-lg bg-muted/50 px-4 py-3 text-[13px]">
-            <b>{ASK_DATA[q][1][0]}</b>
-            <ol className="mt-1 list-decimal pl-5">
-              {ASK_DATA[q][1].slice(1).map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ol>
-            <div className="mt-2 text-muted-foreground text-xs">Demo answer</div>
-          </div>
+      <Panel title="Team scorecard" note="Last 30 days · people who need attention first · dark tick = target">
+        <div className="overflow-x-auto">
+          <TeamScorecard />
         </div>
       </Panel>
+
+      <section className="flex flex-col gap-3" aria-labelledby="flow-h">
+        <h2 id="flow-h" className="font-semibold text-[20px] tracking-[-0.01em]">
+          How work flows
+        </h2>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Panel title="Tasks completed per week" note={`Average ${avg} a week`}>
+            <div className="p-4">
+              <ChartContainer config={BAR_CONFIG} className="aspect-auto h-56 w-full">
+                <BarChart data={bars} margin={{ top: 22, right: 8, bottom: 0, left: 0 }}>
+                  <CartesianGrid vertical={false} stroke="var(--color-slate-100)" />
+                  <XAxis dataKey="week" tickLine={false} axisLine={false} interval={2} fontSize={11} />
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    width={28}
+                    fontSize={11}
+                    domain={[0, 25]}
+                    ticks={[0, 10, 20]}
+                  />
+                  <ReferenceLine
+                    y={avg}
+                    stroke="var(--color-slate-400)"
+                    strokeDasharray="4 4"
+                    label={{ value: `Avg ${avg}`, position: "insideTopLeft", fontSize: 11, fill: "#6e6e73" }}
+                  />
+                  <ChartTooltip content={<ChartTooltipContent />} />
+                  <Bar dataKey="v" radius={[6, 6, 0, 0]} isAnimationActive={false}>
+                    {bars.map((b, i) => (
+                      <Cell key={b.week} fill={i === last ? "var(--color-blue-600)" : "var(--color-blue-200)"} />
+                    ))}
+                    <LabelList
+                      dataKey="v"
+                      position="top"
+                      fontSize={11}
+                      fontWeight={600}
+                      content={(props) => {
+                        const { x, y, width, index, value } = props as {
+                          x: number;
+                          y: number;
+                          width: number;
+                          index: number;
+                          value: number;
+                        };
+                        return index === last ? (
+                          <text
+                            key="lbl"
+                            x={x + width / 2}
+                            y={y - 6}
+                            textAnchor="middle"
+                            fontSize={12}
+                            fontWeight={600}
+                          >
+                            {value}
+                          </text>
+                        ) : null;
+                      }}
+                    />
+                  </Bar>
+                </BarChart>
+              </ChartContainer>
+            </div>
+          </Panel>
+          <Panel title="Handoff delays" note="Avg hours before pickup">
+            <div className="overflow-x-auto p-4">
+              <div className="grid min-w-80 grid-cols-6 gap-1 text-center text-xs">
+                <div />
+                {HANDOFF_PEOPLE.map((n) => (
+                  <div key={n} className="font-semibold text-muted-foreground">
+                    to {firstName(n)}
+                  </div>
+                ))}
+                {HANDOFF_GRID.map((row, i) => (
+                  <div key={HANDOFF_PEOPLE[i]} className="contents">
+                    <div className="self-center text-right font-semibold text-muted-foreground">
+                      {firstName(HANDOFF_PEOPLE[i])}
+                    </div>
+                    {row.map((v, j) =>
+                      v === null ? (
+                        <div
+                          key={HANDOFF_PEOPLE[j]}
+                          className="grid h-9 place-items-center rounded-md bg-muted text-slate-300"
+                        >
+                          {i === j ? "" : "–"}
+                        </div>
+                      ) : (
+                        <div
+                          key={HANDOFF_PEOPLE[j]}
+                          title={`${firstName(HANDOFF_PEOPLE[i])} → ${firstName(HANDOFF_PEOPLE[j])}: waits ${v}h on average`}
+                          className={cn("grid h-9 place-items-center rounded-md font-semibold", cellClass(v))}
+                        >
+                          {v}h
+                        </div>
+                      ),
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-muted-foreground text-xs">Across: who passed it on. Down: who picked it up.</p>
+                <Legend items={scale} />
+              </div>
+            </div>
+          </Panel>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-3" aria-labelledby="load-h">
+        <h2 id="load-h" className="font-semibold text-[20px] tracking-[-0.01em]">
+          Workload and questions
+        </h2>
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+          <Panel title="Workload right now" note="Open tasks by priority · live">
+            <div className="p-4">
+              {load.map(({ p, v }) => {
+                const total = v[0] + v[1] + v[2];
+                return (
+                  <div
+                    key={p.id}
+                    className="grid grid-cols-[64px_minmax(0,1fr)_28px] items-center gap-3 py-1.5 text-[13px]"
+                  >
+                    <span className="font-medium">{firstName(p.id)}</span>
+                    <div className="h-4">
+                      <div
+                        className="flex h-4 overflow-hidden rounded-full bg-muted"
+                        style={{ width: `${(total / loadMax) * 100}%` }}
+                      >
+                        {[
+                          [v[0], "bg-blue-800", "high"],
+                          [v[1], "bg-blue-400", "medium"],
+                          [v[2], "bg-blue-200", "low"],
+                        ]
+                          .filter((x) => x[0])
+                          .map((x) => (
+                            <i
+                              key={String(x[2])}
+                              className={cn("block", String(x[1]))}
+                              style={{ flex: Number(x[0]) }}
+                              title={`${firstName(p.id)}: ${x[0]} ${x[2]} priority`}
+                            />
+                          ))}
+                      </div>
+                    </div>
+                    <span className="text-right font-semibold tabular-nums">{total}</span>
+                  </div>
+                );
+              })}
+              <div className="mt-3">
+                <Legend
+                  items={[
+                    ["bg-blue-800", "High"],
+                    ["bg-blue-400", "Medium"],
+                    ["bg-blue-200", "Low"],
+                  ]}
+                />
+              </div>
+            </div>
+          </Panel>
+
+          <Panel title="Ask your data" note="Demo answers · real answers come from Vidhi's records in step 3">
+            <div className="flex flex-col gap-3 p-4">
+              <Input value={ASK_DATA[q][0]} readOnly aria-label="Question" />
+              <div className="flex flex-wrap gap-1.5">
+                {ASK_DATA.map(([question], i) =>
+                  i === q ? null : (
+                    <Button key={question} size="sm" variant="outline" onClick={() => setQ(i)}>
+                      {question}
+                    </Button>
+                  ),
+                )}
+              </div>
+              <div className="rounded-lg bg-muted/50 px-4 py-3 text-[13px]">
+                <b>{ASK_DATA[q][1][0]}</b>
+                <ol className="mt-1 list-decimal pl-5">
+                  {ASK_DATA[q][1].slice(1).map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ol>
+                <div className="mt-2 text-muted-foreground text-xs">Demo answer</div>
+              </div>
+            </div>
+          </Panel>
+        </div>
+      </section>
 
       <Panel title="How each number is measured">
         <dl className="grid gap-3 p-4 text-[13px] md:grid-cols-2">
@@ -587,7 +586,6 @@ export function Analytics() {
   const now = useVidhiStore((s) => s.now);
   const tasks = useVidhiStore((s) => s.tasks);
   const [hero, setHero] = useState(0);
-  const [more, setMore] = useState(false);
   const live = tasks.filter((t) => t.to === "vikram" && isOpen(t) && t.status !== "review").length;
 
   return (
@@ -613,19 +611,7 @@ export function Analytics() {
           {hero === 1 && <TimeLostDrill />}
           {hero === 2 && <FounderDrill now={now} />}
         </section>
-        <details
-          className="rounded-[18px] border bg-card shadow-xs"
-          open={more}
-          onToggle={(e) => setMore(e.currentTarget.open)}
-        >
-          <summary className="cursor-pointer px-4 py-3 font-semibold text-[13px]">
-            More analytics
-            <span className="ml-2 font-normal text-muted-foreground text-xs">
-              Throughput, scorecard, handoff grid, workload, ask your data, definitions
-            </span>
-          </summary>
-          <div className="px-4 pb-4">{more && <MoreAnalytics now={now} />}</div>
-        </details>
+        <MoreAnalytics now={now} />
       </PageBody>
     </AdminGuard>
   );

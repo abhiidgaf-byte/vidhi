@@ -3,22 +3,22 @@
 import Link from "next/link";
 
 import { cn } from "cn";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Check } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { attendance, PERF, REOPEN, WEEK_LABELS, WEEKS } from "@/data/vidhi-analytics";
 import { DEPT_LABEL, PEOPLE } from "@/data/vidhi-demo";
-import { fmtDay, when } from "@/lib/vidhi/format";
+import { dayDiff, fmtDay, when } from "@/lib/vidhi/format";
 import { firstName, getPerson } from "@/lib/vidhi/people";
-import { byPriorityThenDue, isOpen } from "@/lib/vidhi/tasks";
-import type { PersonId } from "@/lib/vidhi/types";
+import { flagFor, GROUP_ORDER, groupTasks, isOpen, tone } from "@/lib/vidhi/tasks";
+import type { PersonId, Task } from "@/lib/vidhi/types";
 import { useVidhiStore } from "@/stores/vidhi/vidhi-store";
 
 import { AdminGuard, Legend } from "../../_components/vidhi/admin-bits";
-import { PersonAvatar } from "../../_components/vidhi/badges";
+import { DuePill, PersonAvatar, PriorityBadge, StatusBadge } from "../../_components/vidhi/badges";
+import { AskRow } from "../../_components/vidhi/bands";
 import { EmptyNote, KpiCard, KpiRow, Panel } from "../../_components/vidhi/kpi-card";
 import { PageBody } from "../../_components/vidhi/page-header";
-import { TaskTable } from "../../_components/vidhi/task-table";
 
 const ATT_STYLE = {
   present: "bg-green-100 text-green-800",
@@ -27,6 +27,13 @@ const ATT_STYLE = {
   absent: "bg-red-100 text-red-700",
   off: "bg-transparent text-muted-foreground/50",
 } as const;
+
+const GROUP_DOT: Record<(typeof GROUP_ORDER)[number], string> = {
+  Overdue: "bg-red-600",
+  Today: "bg-orange-500",
+  "Tomorrow or the day after": "bg-blue-600",
+  "Next week": "bg-slate-400",
+};
 
 export function PersonProfile({ id }: Readonly<{ id: string }>) {
   const now = useVidhiStore((s) => s.now);
@@ -54,7 +61,8 @@ export function PersonProfile({ id }: Readonly<{ id: string }>) {
   const perf = PERF[pid];
   const att = attendance(pid, now);
   const mine = tasks.filter((t) => t.to === pid);
-  const open = mine.filter(isOpen).sort(byPriorityThenDue);
+  const groups = groupTasks(mine, now);
+  const openCount = mine.filter(isOpen).length;
   const done = mine.filter((t) => t.status === "done");
   const weeks = WEEKS[pid] ?? WEEKS._;
   const pad = (att.days[0].date.getDay() + 6) % 7;
@@ -178,33 +186,49 @@ export function PersonProfile({ id }: Readonly<{ id: string }>) {
           </Panel>
         </div>
 
-        <Panel title="Open tasks" count={open.length}>
-          {open.length ? <TaskTable tasks={open} mode="team" first="Task" /> : <EmptyNote>No open tasks.</EmptyNote>}
+        <Panel title="Open tasks" count={openCount} note="Most urgent first">
+          {openCount === 0 && <EmptyNote>No open tasks.</EmptyNote>}
+          {GROUP_ORDER.filter((k) => groups[k].length > 0).map((k) => (
+            <div key={k}>
+              <div className="flex items-center gap-2 border-t bg-muted/40 px-5 py-2 font-semibold text-xs first:border-t-0">
+                <i className={cn("size-2 rounded-full", GROUP_DOT[k])} />
+                {k}
+                <span className="font-normal text-muted-foreground">{groups[k].length}</span>
+              </div>
+              {groups[k].map((t) => (
+                <AskRow key={t.id} task={t} who="from" />
+              ))}
+            </div>
+          ))}
         </Panel>
 
         <Panel title="Completed" count={done.length}>
           {done.length ? (
-            <ul className="divide-y">
+            <ul>
               {done.map((t) => {
                 const onTime = !!t.submittedAt && t.submittedAt <= t.due;
                 return (
-                  <li key={t.id} className="flex items-center gap-3 px-4 py-3">
+                  <li key={t.id} className="flex items-center gap-3 border-t px-5 py-3 first:border-t-0">
+                    <span className="grid size-6 flex-none place-items-center rounded-full bg-green-50 text-green-700">
+                      <Check className="size-3.5" />
+                    </span>
                     <div className="min-w-0 flex-1">
                       <button
                         type="button"
                         onClick={() => openTask(t.id)}
-                        className="text-left font-medium hover:text-primary hover:underline"
+                        className="text-left font-semibold text-[15px] hover:text-primary hover:underline"
                       >
                         {t.title}
                       </button>
                       <div className="text-muted-foreground text-xs">
                         Confirmed by {getPerson(t.confirmedBy ?? t.from).name}
                         {t.doneAt ? ` · ${when(t.doneAt, now)}` : ""}
+                        {t.proofVal ? ` · ${t.proofVal}` : ""}
                       </div>
                     </div>
                     <span
                       className={cn(
-                        "rounded-full px-2 py-0.5 font-semibold text-xs",
+                        "rounded-full px-2.5 py-0.5 font-semibold text-xs",
                         onTime ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600",
                       )}
                     >
